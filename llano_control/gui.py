@@ -15,7 +15,7 @@ from gi.repository import Gtk, GLib, Gdk
 from .core import load, save, validate, Preview, MODES, EFFECTS, rpm_step, AI_CURVES, effective_curve
 from .devices import inventory, sensors
 from .telemetry import Monitor
-from .fan import FanController
+from .fan import FanController, TRANSIENT_RETRY_LIMIT, is_transient_error
 from .thermal import control_temperature, resolve_sensor_path
 from .power_position import load_position, save_position
 from .session_end import SessionEnd, power_off
@@ -63,8 +63,8 @@ class App(Gtk.Application):
         self.fan_explicit=False;self.pending_hardware_action=None
         self.executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix="llano-sensors")
         self.timer=None; self.last_usb_scan=0
-        self.session_ending=False
-        self.session_end=SessionEnd(self.end_session)
+        self.session_ending=False; self.sleeping=False; self.sleep_epoch=0
+        self.session_end=SessionEnd(self.end_session, self.on_sleep)
         self.session_end.start()
         self.win=Gtk.ApplicationWindow(application=self,title='Llano Control · V12 Ultra')
         self.win.set_default_size(1100,820)
@@ -261,7 +261,7 @@ class App(Gtk.Application):
         finally:self.power_switch_updating=False
 
     def sync_power_position(self):
-        if self.hardware_busy():return
+        if self.hardware_busy() or getattr(self,'sleeping',False):return
         self.power_busy=True;self.update_hardware_buttons()
         def worker():
             try:
@@ -293,7 +293,7 @@ class App(Gtk.Application):
 
     def drive_fan(self,sample):
         controller=self.fan_controller
-        if not controller or not controller.active or self.hardware_busy():return
+        if not controller or not controller.active or self.hardware_busy() or getattr(self,'sleeping',False):return
         now=time.monotonic()
         if now<controller.next_due:return
         temp,source=control_temperature(controller.profile,sample)
@@ -306,9 +306,10 @@ class App(Gtk.Application):
         if self.fan_explicit:
             self.update_hardware_buttons()
             self.fan_status.set_text(tr('Aplicando consigna del ventilador…'))
+        started_epoch=getattr(self,'sleep_epoch',0)
         def worker():
-            if not controller.active:
-                GLib.idle_add(self.fan_finished,controller,None,None);return
+            if not controller.active or getattr(self,'sleeping',False) or started_epoch!=getattr(self,'sleep_epoch',0):
+                GLib.idle_add(self.fan_finished,controller,None,None,started_epoch);return
             try:
                 process=subprocess.run([sys.executable,'-m','llano_control.fan',json.dumps(job)],
                                        capture_output=True,text=True,timeout=8)
@@ -316,10 +317,10 @@ class App(Gtk.Application):
                 result=json.loads(process.stdout);error=None
             except (OSError,ValueError,subprocess.TimeoutExpired) as failure:
                 result=None;error=str(failure)
-            GLib.idle_add(self.fan_finished,controller,result,error)
+            GLib.idle_add(self.fan_finished,controller,result,error,started_epoch)
         self.executor.submit(worker)
 
-    def fan_finished(self,controller,result,error):
+    def fan_finished(self,controller,result,error,sleep_epoch=None):
         self.fan_busy=False;self.fan_explicit=False
         if self.closed:return False
         pending=getattr(self,'pending_hardware_action',None)
@@ -330,8 +331,16 @@ class App(Gtk.Application):
         self.update_hardware_buttons()
         if controller is not self.fan_controller or not controller.active:return False
         if error:
+            if getattr(self,'sleeping',False) or (sleep_epoch is not None and sleep_epoch!=getattr(self,'sleep_epoch',0)):
+                return False
+            if not controller.initial and is_transient_error(error) and getattr(controller,'transient_errors',0)<TRANSIENT_RETRY_LIMIT:
+                controller.transient_errors=getattr(controller,'transient_errors',0)+1
+                controller.next_due=max(controller.next_due,time.monotonic()+5)
+                self.fan_status.set_text(tr('Esperando acceso USB…'))
+                return False
             controller.active=False
             self.fan_status.set_text(tr('Control pausado: ')+str(error));return False
+        if result is None:return False
         controller.completed(result)
         if 'power' in result:self.update_power_indicator(result['power'])
         if result.get('curve_off'):
@@ -584,6 +593,15 @@ class App(Gtk.Application):
     def on_close(self,*_):
         self.hide_to_tray()
         return True
+
+    def on_sleep(self,active):
+        if getattr(self,'closed',False): return
+        self.sleeping=bool(active)
+        self.sleep_epoch=getattr(self,'sleep_epoch',0)+1
+        controller=getattr(self,'fan_controller',None)
+        if not self.sleeping and controller and controller.active:
+            controller.transient_errors=0
+            controller.next_due=max(controller.next_due,time.monotonic()+2)
 
     def end_session(self):
         self.session_ending=True

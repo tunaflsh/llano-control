@@ -90,13 +90,35 @@ def apply_curve_off(transport=HidFeature):
         return {'power':False,'changed':True,'curve_off':True}
 
 
+TRANSIENT_ERRORS = (
+    '[Errno 13]',
+    'Permission denied',
+    '[Errno 11]',
+    'Resource temporarily unavailable',
+    '[Errno 2]',
+    'No such file or directory',
+    '[Errno 5]',
+    'Input/output error',
+    '[Errno 19]',
+    'No such device',
+    'Conecta un único Llano compatible',
+    'Connect one compatible Llano',
+)
+TRANSIENT_RETRY_LIMIT = 3
+
+
+def is_transient_error(error):
+    text = str(error)
+    return any(marker in text for marker in TRANSIENT_ERRORS)
+
+
 class FanController:
     """Applied profile snapshot; UI edits have no effect until Apply is pressed."""
     def __init__(self,profile):
         import copy
         self.profile=copy.deepcopy(profile);self.preview=Preview()
         self.next_due=0.;self.initial=True;self.active=True;self.curve_off=False
-        self.wake_since=None
+        self.wake_since=None;self.transient_errors=0
 
     def plan(self,temp,now):
         if not self.active or now<self.next_due:return None
@@ -123,6 +145,7 @@ class FanController:
 
     def completed(self,result):
         self.initial=False
+        self.transient_errors=0
         self.curve_off=bool(result.get('curve_off'))
         if result.get('paused') or not result.get('power',True) and not result.get('curve_off'):self.active=False
 
