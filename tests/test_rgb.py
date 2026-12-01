@@ -50,6 +50,14 @@ class RGBTests(unittest.TestCase):
             def state(self):return state
             def send(self,report):self.report=report
         with patch('llano_control.rgb.time.sleep'),self.assertRaises(OSError):apply_rgb(self.settings(),Fake)
+        class Off:
+            def __enter__(self):return self
+            def __exit__(self,*_):pass
+            def state(self):return bytes.fromhex('80 01 01 03 04 00 ff 77')
+            def send(self,report):self.report=report
+        off=Off()
+        with patch('llano_control.rgb.time.sleep'),self.assertRaises(OSError):apply_rgb(self.settings(),lambda:off)
+        self.assertFalse(hasattr(off,'report'))
     def test_profiles_old_and_native(self):
         data=copy.deepcopy(DEFAULT);validate(data)
         p=data['profiles'][data['active']];p.update(rgb_units='native',brightness=127,animation_speed=3);validate(data)

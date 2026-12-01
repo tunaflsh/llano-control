@@ -84,6 +84,8 @@ class HidFeature:
 def apply_rgb(settings, transport=HidFeature):
     with transport() as device:
         before=device.state()
+        if before[2]:
+            raise OSError('Enciende Llano antes de aplicar RGB / Power on Llano before applying RGB')
         report=rgb_report(before,settings)
         if before[3:7]==report[3:7]: return {'changed':False}
         device.send(report)
