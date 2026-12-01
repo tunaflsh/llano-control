@@ -35,8 +35,9 @@ def power_off(timeout=3):
 
 class SessionEnd:
     """Only a positively identified power-off may stop the cooler."""
-    def __init__(self, callback):
+    def __init__(self, callback, sleep_callback=None):
         self.callback = callback
+        self.sleep_callback = sleep_callback
         self.ending = False
         self.fd = None
         self.bus = None
@@ -54,6 +55,10 @@ class SessionEnd:
                 'org.freedesktop.DBus.Introspectable', 'Introspect', None,
                 GLib.VariantType.new('(s)'), Gio.DBusCallFlags.NONE,
                 1000, None).unpack()[0]
+            if self.sleep_callback is not None and 'PrepareForSleep' in xml:
+                self.subscriptions.append(self.bus.signal_subscribe(
+                    BUS, MANAGER, 'PrepareForSleep', ROOT, None,
+                    Gio.DBusSignalFlags.NONE, self.on_sleep))
             if 'PrepareForShutdownWithMetadata' in xml:
                 self.subscriptions.append(self.bus.signal_subscribe(
                     BUS, MANAGER, 'PrepareForShutdownWithMetadata', ROOT, None,
@@ -114,6 +119,11 @@ class SessionEnd:
         if self.fd is not None:
             os.close(self.fd)
             self.fd = None
+
+    def on_sleep(self, connection, sender, path, interface, signal_name, args):
+        active = bool(args.unpack()[0])
+        if self.sleep_callback is not None:
+            self.sleep_callback(active)
 
     def on_shutdown(self, connection, sender, path, interface, signal_name, args):
         active, metadata = args.unpack()

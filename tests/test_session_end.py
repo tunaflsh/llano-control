@@ -117,4 +117,16 @@ class SessionEndTests(unittest.TestCase):
             App.cleanup_tray(app)
         app.session_end.close.assert_called_once()
 
+    def test_sleep_callback_subscribes_and_notifies_without_poweroff(self):
+        shutdown=Mock(); sleep=Mock(); monitor=SessionEnd(shutdown, sleep_callback=sleep); bus=Mock()
+        bus.call_sync.return_value.unpack.return_value=['PrepareForSleep PrepareForShutdownWithMetadata']
+        with patch('llano_control.session_end.Gio.bus_get_sync',return_value=bus),patch.object(monitor,'acquire_delay'):
+            monitor.start()
+        signals=[call.args[2] for call in bus.signal_subscribe.call_args_list]
+        self.assertEqual(signals,['PrepareForSleep','PrepareForShutdownWithMetadata'])
+        monitor.on_sleep(None,None,None,None,None,GLib.Variant('(b)',(True,)))
+        monitor.on_sleep(None,None,None,None,None,GLib.Variant('(b)',(False,)))
+        self.assertEqual([call.args for call in sleep.call_args_list],[(True,),(False,)])
+        shutdown.assert_not_called()
+
 if __name__=='__main__':unittest.main()

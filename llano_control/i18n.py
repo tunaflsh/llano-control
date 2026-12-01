@@ -225,6 +225,7 @@ EN.update({
     'Duración permitida: 1–300 segundos': 'Allowed duration: 1–300 seconds',
     'Un punto de 0 RPM apaga el enfriador completo (ventilador, RGB y pantalla).': 'A 0 RPM point powers the whole cooler off (fan, RGB and display).',
     'Curva a 0 RPM: enfriador apagado.': 'Curve at 0 RPM: cooler powered off.',
+    'Esperando acceso USB…': 'Waiting for USB access…',
 })
 EN.update({
     'Porcentaje fuera de rango / Percentage out of range': 'Percentage out of range',
