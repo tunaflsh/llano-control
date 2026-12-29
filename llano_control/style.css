@@ -1,13 +1,20 @@
 window { background: #090711; color: #f0eafa; }
-.brand { font-size: 21px; font-weight: 900; letter-spacing: 2px; }
+.brand { font-size: 20px; font-weight: 900; letter-spacing: 2px; }
 .section { font-size: 16px; font-weight: 700; }
 .muted { color: #aea0c3; font-size: 12px; }
-.panel { background: #100d1c; border: 1px solid #352147; border-radius: 12px; padding: 18px; }
+.panel { background: #100d1c; border: 1px solid #352147; border-radius: 12px; padding: 16px; }
+.compact .panel { padding: 12px; }
+.header-bar { background: #0d0a17; border-bottom: 1px solid #261936; padding: 10px 16px; }
+.compact .header-bar { padding: 8px 12px; }
+.action-bar { background: #100d1c; border-top: 1px solid #352147; padding: 10px 16px; }
+.compact .action-bar { padding: 8px 12px; }
 .hero { background: linear-gradient(115deg, #7200d4, #ac0ced); border-color: #d04bff; }
 .hero .muted { color: #e9c7ff; }
-button { background: #20172f; color: #eee5fa; border: 1px solid #483057; border-radius: 7px; padding: 8px 12px; }
+button { background: #20172f; color: #eee5fa; border: 1px solid #483057; border-radius: 7px; padding: 7px 12px; }
 button:hover { background: #372044; }
 button:checked { background: #620bad; border-color: #c236ff; box-shadow: 0 0 5px #7e16b0; }
+button.primary { background: #5a159e; border-color: #a93dff; font-weight: 700; }
+button.primary:hover { background: #701bc4; }
 button:disabled { color: #85748e; background: #181220; }
 entry, combobox button, spinbutton { background: #1c152b; color: #f3e7ff; border-radius: 6px; }
 checkbutton check:checked { background: #a018eb; color: white; }

@@ -11,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 import gi
 gi.require_version('Gtk', '4.0')
-from gi.repository import Gtk, GLib, Gdk
+from gi.repository import Gtk, GLib, Gdk, Pango
 from .core import load, save, validate, Preview, MODES, EFFECTS, rpm_step, AI_CURVES, effective_curve
 from .devices import inventory, sensors
 from .telemetry import Monitor
@@ -28,7 +28,7 @@ def fmt(value,digits=0):
 class Gauge(Gtk.DrawingArea):
     def __init__(self,title,unit,maximum):
         super().__init__(); self.title=tr(title); self.unit=unit; self.maximum=maximum; self.value=None
-        self.set_content_width(160); self.set_content_height(165); self.set_draw_func(self.draw)
+        self.set_content_width(120); self.set_content_height(136); self.set_draw_func(self.draw)
     def update(self,value):
         # The gauge displays integers; sub-unit changes need no new frame.
         displayed=None if value is None else round(value)
@@ -36,17 +36,34 @@ class Gauge(Gtk.DrawingArea):
         if (displayed,title)==getattr(self,'last_frame',None): return
         self.last_frame=(displayed,title); self.value=displayed; self.queue_draw()
     def draw(self,area,cr,width,height):
-        x=width/2; y=height/2-10; radius=min(width/2-16,57)
+        x=width/2; y=height/2-10; radius=max(24,min(width/2-14,height/2-22,52))
         cr.set_line_width(7); cr.set_source_rgb(.18,.12,.27); cr.arc(x,y,radius,0,math.tau); cr.stroke()
         if self.value is not None:
             cr.set_source_rgb(.71,.17,1); cr.arc(x,y,radius,-math.pi/2,-math.pi/2+math.tau*max(0,min(1,self.value/self.maximum))); cr.stroke()
         cr.set_line_width(1); cr.set_source_rgb(.36,.17,.6); cr.arc(x,y,radius-10,0,math.tau); cr.stroke()
-        cr.select_font_face('Sans',0,1); cr.set_font_size(24); cr.set_source_rgb(.98,.95,1)
+        cr.select_font_face('Sans',0,1); cr.set_font_size(22 if radius>=44 else 18); cr.set_source_rgb(.98,.95,1)
         text=fmt(self.value)+(' '+self.unit if self.value is not None else '')
-        ext=cr.text_extents(text); cr.move_to(x-ext.width/2-ext.x_bearing,y+8); cr.show_text(tr(text))
+        ext=cr.text_extents(text); cr.move_to(x-ext.width/2-ext.x_bearing,y+7); cr.show_text(tr(text))
         cr.select_font_face('Sans',0,0); cr.set_font_size(12); cr.set_source_rgb(.65,.61,.75)
         title=tr(self.title)
-        ext=cr.text_extents(title); cr.move_to(x-ext.width/2,height-9); cr.show_text(title)
+        ext=cr.text_extents(title); cr.move_to(x-ext.width/2,height-8); cr.show_text(title)
+
+
+def ellipsize_combo(combo):
+    for cell in combo.get_cells():
+        try: cell.set_property('ellipsize',Pango.EllipsizeMode.END)
+        except TypeError: pass
+    combo.set_hexpand(True)
+    return combo
+
+
+def responsive_mode(width):
+    return {
+        'stacked': width < 860,
+        'compact_header': width < 620,
+        'compact_footer': width < 480,
+        'hide_picture': width < 480,
+    }
 
 class App(Gtk.Application):
     def __init__(self):
@@ -67,32 +84,41 @@ class App(Gtk.Application):
         self.session_end=SessionEnd(self.end_session, self.on_sleep)
         self.session_end.start()
         self.win=Gtk.ApplicationWindow(application=self,title='Llano Control · V12 Ultra')
-        self.win.set_default_size(1100,820)
+        self.win.set_default_size(1040,820)
         self.win.connect('close-request',self.on_close)
         css=Gtk.CssProvider(); css.load_from_path(str(Path(__file__).with_name('style.css')))
         Gtk.StyleContext.add_provider_for_display(self.win.get_display(),css,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12); self.margins(outer,18)
-        scroll=Gtk.ScrolledWindow(); scroll.set_child(outer); self.win.set_child(scroll)
-        top=Gtk.Box(spacing=10); outer.append(top)
-        title=self.label('LLANO CONTROL', 'brand'); title.set_hexpand(True); top.append(title)
-        top.append(self.label('V12 ULTRA  /  LINUX','muted'))
-        top.append(self.label('Idioma','muted'))
+        self.layout_state=None
+        self.root=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=0)
+        self.win.set_child(self.root)
+        self.win.connect('realize',self.on_window_realize)
+        self.top=Gtk.Box(spacing=10); self.top.add_css_class('header-bar'); self.root.append(self.top)
+        brand_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2); brand_box.set_hexpand(True)
+        brand_box.append(self.label('LLANO CONTROL', 'brand'))
+        brand_box.append(self.label('V12 ULTRA  /  LINUX','muted'))
+        self.top.append(brand_box)
+        top_controls=Gtk.Box(spacing=8); top_controls.set_valign(Gtk.Align.CENTER)
+        top_controls.append(self.label('Idioma','muted'))
         self.language=Gtk.ComboBoxText()
         self.language.append('es','Español'); self.language.append('en','English')
         self.language.set_active_id(LANGUAGE)
-        self.language.connect('changed',self.change_language); top.append(self.language)
-        hide=ui_i18n.button(Gtk.Button,label=tr('Minimizar a bandeja')); hide.connect('clicked',self.hide_to_tray); top.append(hide)
-        leave=ui_i18n.button(Gtk.Button,label=tr('Salir')); leave.connect('clicked',lambda *_: self.quit()); top.append(leave)
-        columns=Gtk.Box(spacing=16); outer.append(columns)
-        left=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=14); left.set_hexpand(True); left.set_size_request(480,-1)
-        right=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=14); right.set_hexpand(True); right.set_size_request(410,-1)
-        columns.append(left); columns.append(right)
+        self.language.connect('changed',self.change_language); top_controls.append(self.language)
+        hide=ui_i18n.button(Gtk.Button,label=tr('Minimizar a bandeja')); hide.connect('clicked',self.hide_to_tray); top_controls.append(hide)
+        leave=ui_i18n.button(Gtk.Button,label=tr('Salir')); leave.connect('clicked',lambda *_: self.quit()); top_controls.append(leave)
+        self.top.append(top_controls)
+        self.outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12); self.margins(self.outer,16)
+        scroll=Gtk.ScrolledWindow(); scroll.set_vexpand(True)
+        scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+        scroll.set_child(self.outer); self.root.append(scroll)
+        self.columns=Gtk.Box(spacing=14); self.outer.append(self.columns)
+        left=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12); left.set_hexpand(True)
+        right=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12); right.set_hexpand(True)
+        self.columns.append(left); self.columns.append(right)
         hero=self.panel(left,'V12 Ultra Laptop Cooler'); hero.add_css_class('hero')
         hero_title=hero.get_first_child();hero.remove(hero_title)
-        hero_body=Gtk.Grid(column_spacing=16,row_spacing=12);hero.append(hero_body)
+        hero_body=Gtk.Grid(column_spacing=12,row_spacing=8);hero.append(hero_body)
         hero_body.attach(hero_title,0,0,2,1)
-        hero_info=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
-        hero_info.set_size_request(-1,160)
+        hero_info=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
         hero_info.set_hexpand(True);hero_body.attach(hero_info,0,1,1,1)
         self.status=self.label('Buscando conexión USB…');hero_info.append(self.status)
         hero_info.append(self.label('V12 ULTRA · USB HID','muted'))
@@ -109,16 +135,16 @@ class App(Gtk.Application):
         switch_row.append(self.label('Encendido','muted'))
         from .product_image import image_bytes
         texture=Gdk.Texture.new_from_bytes(GLib.Bytes.new(image_bytes()))
-        picture=Gtk.Picture.new_for_paintable(texture)
-        picture.set_can_shrink(True);picture.set_content_fit(Gtk.ContentFit.CONTAIN)
-        picture.set_size_request(180,160);picture.set_valign(Gtk.Align.CENTER)
-        picture.set_alternative_text('Llano V12 Ultra');hero_body.attach(picture,1,0,1,2)
+        self.hero_picture=Gtk.Picture.new_for_paintable(texture)
+        self.hero_picture.set_can_shrink(True);self.hero_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+        self.hero_picture.set_size_request(135,120);self.hero_picture.set_valign(Gtk.Align.CENTER)
+        self.hero_picture.set_alternative_text('Llano V12 Ultra');hero_body.attach(self.hero_picture,1,0,1,2)
         hardware=self.panel(left,'Hardware Status')
         self.cpu_title=self.label('CPU','section'); hardware.append(self.cpu_title)
         self.cpu_gauges=self.metric_pair(hardware)
         self.cpu_detail=self.label('Frecuencia — MHz  ·  Potencia — W','muted'); hardware.append(self.cpu_detail)
         hardware.append(Gtk.Separator())
-        self.gpu_choice=ui_i18n.ComboBoxText(); self.gpu_choice.connect('changed',self.select_gpu); hardware.append(self.gpu_choice)
+        self.gpu_choice=ellipsize_combo(ui_i18n.ComboBoxText()); self.gpu_choice.connect('changed',self.select_gpu); hardware.append(self.gpu_choice)
         self.gpu_gauges=self.metric_pair(hardware)
         self.gpu_detail=self.label('Frecuencia — MHz  ·  Potencia — W','muted'); hardware.append(self.gpu_detail)
         self.intel_detail=self.label('','muted'); hardware.append(self.intel_detail)
@@ -129,15 +155,15 @@ class App(Gtk.Application):
         self.fields['mode']=self.combo(MODES); self.fields['mode'].set_visible(False); rpm.append(self.fields['mode'])
         modes=Gtk.Grid(column_spacing=8,row_spacing=8,column_homogeneous=True); rpm.append(modes); self.mode_buttons={}
         for i,(key,title) in enumerate([('Low','AI Low'),('Medium','AI Medium'),('High','AI High'),('Custom','Custom'),('Manual','Manual')]):
-            button=ui_i18n.button(Gtk.ToggleButton,label=tr(title)); button.set_size_request(-1,52)
+            button=ui_i18n.button(Gtk.ToggleButton,label=tr(title)); button.set_size_request(-1,42)
             button.connect('clicked',self.choose_mode,key); self.mode_buttons[key]=button; modes.attach(button,i%3,i//3,1,1)
         self.mode_range=self.label('','muted'); rpm.append(self.mode_range)
         self.fields['mode'].connect('changed',self.mode_changed)
-        self.fields['temperature_source']=ui_i18n.ComboBoxText()
+        self.fields['temperature_source']=ellipsize_combo(ui_i18n.ComboBoxText())
         for key,label in (('cpu','CPU'),('gpu','GPU'),('both','CPU + GPU')):
             self.fields['temperature_source'].append(key,tr(label))
         self.row(rpm,'Temperatura para las RPM',self.fields['temperature_source'])
-        self.control_gpu=ui_i18n.ComboBoxText()
+        self.control_gpu=ellipsize_combo(ui_i18n.ComboBoxText())
         self.control_gpu.append('',tr('GPU más caliente disponible'));self.control_gpu.set_active_id('')
         self.row(rpm,'GPU de control',self.control_gpu)
         rpm.append(self.label('CPU + GPU usa la mayor temperatura disponible.','muted'))
@@ -156,15 +182,15 @@ class App(Gtk.Application):
         rpm.append(self.label('Aplicar modo activa el control. Rangos RPM estimados; calibración pendiente en los extremos.','muted'))
         curvebox=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
         exp=ui_i18n.button(Gtk.Expander,label=tr('Speed Settings · curva y sensor CPU')); exp.set_child(curvebox); rpm.append(exp)
-        self.sensor=ui_i18n.ComboBoxText(); curvebox.append(self.sensor)
+        self.sensor=ellipsize_combo(ui_i18n.ComboBoxText()); curvebox.append(self.sensor)
         self.curve=Gtk.Entry(); self.curve.set_placeholder_text('30:600, 50:1000, 70:1800, 90:2800'); curvebox.append(self.curve)
-        self.graph=Gtk.DrawingArea(); self.graph.set_content_height(160); self.graph.set_draw_func(self.draw); curvebox.append(self.graph)
+        self.graph=Gtk.DrawingArea(); self.graph.set_content_height(150); self.graph.set_draw_func(self.draw); curvebox.append(self.graph)
         self.curve.connect('changed',lambda *_: self.graph.queue_draw())
         curvebox.append(self.label('Un punto de 0 RPM apaga el enfriador completo (ventilador, RGB y pantalla).','muted'))
         rgb=self.panel(right,'RGB Lighting Control')
         self.fields['rgb']=Gtk.CheckButton(); self.row(rgb,'Iluminación',self.fields['rgb'])
         self.fields['effect']=self.combo(EFFECTS); self.row(rgb,'Mode',self.fields['effect'])
-        self.fields['color']=ui_i18n.ComboBoxText()
+        self.fields['color']=ellipsize_combo(ui_i18n.ComboBoxText())
         for color,label in (('#ff3355','Rojo'),('#3985ff','Azul'),('#38dc8c','Verde'),('#aa55ff','Lila'),('#ffcf40','Naranja')):
             self.fields['color'].append(color,tr(label))
         self.row(rgb,'Color',self.fields['color'])
@@ -176,20 +202,23 @@ class App(Gtk.Application):
         self.rgb_apply=ui_i18n.button(Gtk.Button,label=tr('Aplicar RGB'))
         self.rgb_apply.connect('clicked',self.apply_rgb); rgb.append(self.rgb_apply)
         self.rgb_status=self.label('RGB se aplica bajo demanda; no cambia RPM ni encendido general.','muted'); rgb.append(self.rgb_status)
-        profile=self.panel(outer,'Perfiles y aplicación')
-        line=Gtk.Box(spacing=8); profile.append(line)
-        self.profiles=Gtk.ComboBoxText(); line.append(self.profiles)
-        self.name=Gtk.Entry(); self.name.set_hexpand(True); ui_i18n.bind(self.name,'set_placeholder_text','Nombre de perfil'); line.append(self.name)
+        profile=self.panel(self.outer,'Perfiles y aplicación')
+        profile_pick=Gtk.Box(spacing=8); profile.append(profile_pick)
+        self.profiles=ellipsize_combo(Gtk.ComboBoxText()); profile_pick.append(self.profiles)
+        self.name=Gtk.Entry(); self.name.set_hexpand(True); ui_i18n.bind(self.name,'set_placeholder_text','Nombre de perfil'); profile_pick.append(self.name)
+        profile_actions=Gtk.Box(spacing=8); profile_actions.set_homogeneous(True); profile.append(profile_actions)
         for label,callback in [('Guardar',self.store),('Previsualizar',self.simulate),('Diagnóstico',self.export)]:
-            b=ui_i18n.button(Gtk.Button,label=tr(label)); b.connect('clicked',callback); line.append(b)
-        self.apply_button=ui_i18n.button(Gtk.Button,label=tr('Aplicar modo y RPM'))
-        self.apply_button.connect('clicked',self.apply_mode); profile.append(self.apply_button)
-        self.fan_stop=ui_i18n.button(Gtk.Button,label=tr('Detener control automático'))
-        self.fan_stop.connect('clicked',self.stop_fan); profile.append(self.fan_stop)
-        self.fan_status=self.label('Control del ventilador inactivo.','muted'); profile.append(self.fan_status)
+            b=ui_i18n.button(Gtk.Button,label=tr(label)); b.connect('clicked',callback); profile_actions.append(b)
         self.auto=ui_i18n.button(Gtk.CheckButton,label=tr('Abrir al iniciar sesión')); self.auto.set_active(self.auto_path().exists()); self.auto.connect('toggled',self.autostart); profile.append(self.auto)
         self.message=self.label('Guardar conserva el perfil; Aplicar RGB envía la iluminación al dispositivo.','muted'); profile.append(self.message)
         self.result=self.label(''); profile.append(self.result)
+        footer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6); footer.add_css_class('action-bar'); self.root.append(footer)
+        self.action_row=Gtk.Box(spacing=8); self.action_row.set_homogeneous(True); footer.append(self.action_row)
+        self.apply_button=ui_i18n.button(Gtk.Button,label=tr('Aplicar modo y RPM')); self.apply_button.add_css_class('primary')
+        self.apply_button.connect('clicked',self.apply_mode); self.action_row.append(self.apply_button)
+        self.fan_stop=ui_i18n.button(Gtk.Button,label=tr('Detener control automático'))
+        self.fan_stop.connect('clicked',self.stop_fan); self.action_row.append(self.fan_stop)
+        self.fan_status=self.label('Control del ventilador inactivo.','muted'); footer.append(self.fan_status)
         self.profiles.connect('changed',self.select_profile)
         self.refresh_profiles(); self.refresh(); self.tick()
         self.win.connect("map",self.window_mapped)
@@ -404,6 +433,30 @@ class App(Gtk.Application):
         except OSError as error:
             self.message.set_text(tr(str(error)))
 
+    def on_window_realize(self,*_):
+        surface=self.win.get_surface()
+        if surface is not None:
+            surface.connect('layout',self.on_surface_layout)
+
+    def on_surface_layout(self,surface,width,height):
+        if width>0 and width!=getattr(self,'last_surface_width',None):
+            self.last_surface_width=width
+            GLib.idle_add(self.apply_responsive_layout,width)
+
+    def apply_responsive_layout(self,width):
+        if getattr(self,'closed',False): return False
+        mode=responsive_mode(width)
+        if mode==getattr(self,'layout_state',None): return False
+        self.layout_state=mode
+        self.columns.set_orientation(Gtk.Orientation.VERTICAL if mode['stacked'] else Gtk.Orientation.HORIZONTAL)
+        self.top.set_orientation(Gtk.Orientation.VERTICAL if mode['compact_header'] else Gtk.Orientation.HORIZONTAL)
+        self.action_row.set_orientation(Gtk.Orientation.VERTICAL if mode['compact_footer'] else Gtk.Orientation.HORIZONTAL)
+        self.hero_picture.set_visible(not mode['hide_picture'])
+        self.margins(self.outer,10 if mode['stacked'] else 16)
+        if mode['stacked']: self.root.add_css_class('compact')
+        else: self.root.remove_css_class('compact')
+        return False
+
     def margins(self,widget,size):
         for side in ('top','bottom','start','end'): getattr(widget,'set_margin_'+side)(size)
 
@@ -413,12 +466,21 @@ class App(Gtk.Application):
         return label
 
     def panel(self,parent,title):
-        panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12); panel.add_css_class('panel'); self.margins(panel,0)
+        panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10); panel.add_css_class('panel'); self.margins(panel,0)
         panel.append(self.label(title,'section')); parent.append(panel); return panel
 
     def row(self,box,label,widget):
-        row=Gtk.Box(spacing=12); text=self.label(label); text.set_hexpand(True)
-        row.append(text); widget.set_size_request(150,-1); row.append(widget); box.append(row)
+        row=Gtk.Box(spacing=10); text=self.label(label); text.set_hexpand(True)
+        row.append(text)
+        if isinstance(widget,Gtk.CheckButton):
+            widget.set_halign(Gtk.Align.END)
+        elif isinstance(widget,Gtk.SpinButton):
+            widget.set_size_request(110,-1); widget.set_halign(Gtk.Align.END)
+        elif isinstance(widget,Gtk.Scale):
+            widget.set_size_request(120,-1)
+        else:
+            widget.set_size_request(130,-1)
+        row.append(widget); box.append(row)
 
     def metric_pair(self,box):
         line=Gtk.Box(spacing=18); box.append(line)
@@ -458,6 +520,8 @@ class App(Gtk.Application):
 
     def window_mapped(self,*_):
         if self.closed: return
+        width=self.win.get_width()
+        if width>0: self.apply_responsive_layout(width)
         self.sync_power_position()
         if self.latest: self.render_metrics(self.latest)
         if not self.busy:
@@ -656,7 +720,7 @@ class App(Gtk.Application):
                 except subprocess.TimeoutExpired: tray.kill(); tray.wait(timeout=.5)
 
     def combo(self, values):
-        w=ui_i18n.ComboBoxText()
+        w=ellipsize_combo(ui_i18n.ComboBoxText())
         for v in values: w.append(v,tr(v))
         return w
 
