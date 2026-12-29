@@ -218,6 +218,7 @@ class App(Gtk.Application):
         # Explicit power changes pause the local curve before queuing USB work.
         if self.fan_controller:self.fan_controller.active=False
         self.fan_status.set_text(tr('Control automático pausado. Pulsa Aplicar modo para reanudar.'))
+        App.refresh_tray(self)
         self.power_busy=True;self.update_hardware_buttons()
         self.power_status.set_text(tr('Cambiando encendido general…'))
         def worker():
@@ -291,6 +292,7 @@ class App(Gtk.Application):
         self.pending_hardware_action=None
         if self.fan_controller:self.fan_controller.active=False
         self.fan_status.set_text(tr('Control detenido; se conserva la última velocidad.'))
+        App.refresh_tray(self)
 
     def drive_fan(self,sample):
         controller=self.fan_controller
@@ -301,10 +303,12 @@ class App(Gtk.Application):
         controller.temperature_label=source+' · '+fmt(temp)+' °C'
         try:job=controller.plan(temp,now)
         except ValueError as error:
-            self.fan_status.set_text(tr(str(error)));return
+            self.fan_status.set_text(tr(str(error)))
+            App.refresh_tray(self);return
         if job is None:
             if getattr(controller,'waiting_sensor',False):
                 self.fan_status.set_text(tr('Esperando sensor de temperatura…'))
+                App.refresh_tray(self)
             return
         self.fan_busy=True;self.fan_explicit=job.get('take_control',False)
         if self.fan_explicit:
@@ -341,9 +345,11 @@ class App(Gtk.Application):
                 controller.transient_errors=getattr(controller,'transient_errors',0)+1
                 controller.next_due=max(controller.next_due,time.monotonic()+5)
                 self.fan_status.set_text(tr('Esperando acceso USB…'))
+                App.refresh_tray(self)
                 return False
             controller.active=False
-            self.fan_status.set_text(tr('Control pausado: ')+str(error));return False
+            self.fan_status.set_text(tr('Control pausado: ')+str(error))
+            App.refresh_tray(self);return False
         if result is None:return False
         controller.completed(result)
         if 'power' in result:self.update_power_indicator(result['power'])
@@ -355,6 +361,7 @@ class App(Gtk.Application):
             self.fan_status.set_text(tr('Dispositivo apagado; control automático detenido.'))
         else:
             self.fan_status.set_text(tr('Consigna confirmada: ')+str(result['percent'])+' % · '+tr(controller.profile['mode'])+' · '+tr(getattr(controller,'temperature_label','')))
+        App.refresh_tray(self)
         return False
 
     def apply_rgb(self,*_):
@@ -577,7 +584,11 @@ class App(Gtk.Application):
         return False
 
     def send_tray(self,data):
-        data={**data,'language':self.language.get_active_id()}
+        controller=getattr(self,'fan_controller',None)
+        paused=bool(controller is not None and not controller.active)
+        status=self.fan_status.get_text() if hasattr(self,'fan_status') and hasattr(self.fan_status,'get_text') else ''
+        if not isinstance(status,str): status=''
+        data={**data,'language':self.language.get_active_id(),'paused':paused,'fan_status':status}
         for key in ('cpu','gpu'):
             if data.get(key) is not None: data[key]=round(data[key])
         tray=getattr(self,'tray',None)
@@ -587,6 +598,10 @@ class App(Gtk.Application):
             os.write(tray.stdin.fileno(),(json.dumps(data)+'\n').encode())
             self.last_tray_data=data
         except (OSError,ValueError): pass
+
+    def refresh_tray(self):
+        if getattr(self,'last_tray_data',None) is not None and hasattr(self,'send_tray'):
+            self.send_tray(dict(self.last_tray_data))
 
     def hide_to_tray(self,*_):
         App.persist_current(self)

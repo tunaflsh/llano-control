@@ -229,6 +229,9 @@ EN.update({
     'Curva a 0 RPM: enfriador apagado.': 'Curve at 0 RPM: cooler powered off.',
     'Esperando acceso USB…': 'Waiting for USB access…',
     'Esperando sensor de temperatura…': 'Waiting for temperature sensor…',
+    'Pausado': 'Paused',
+    'Control del ventilador: pausado': 'Fan control: paused',
+    'Control del ventilador: activo': 'Fan control: active',
 })
 EN.update({
     'Porcentaje fuera de rango / Percentage out of range': 'Percentage out of range',

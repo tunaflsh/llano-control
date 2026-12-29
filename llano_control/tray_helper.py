@@ -1,20 +1,41 @@
 """GTK3 indicator helper; isolated from the application's GTK4 process."""
-from i18n import t, set_language
+try:
+    from .i18n import t, set_language
+except ImportError:
+    from i18n import t, set_language
 import json
 import sys
 import threading
-import gi
-gi.require_version('Gtk','3.0')
-gi.require_version('AyatanaAppIndicator3','0.1')
-from gi.repository import Gtk, GLib, AyatanaAppIndicator3 as Indicator
 
 
-def emit(event, **values):
-    try: print(json.dumps({'event': event, **values}), flush=True)
-    except BrokenPipeError: Gtk.main_quit()
+def format_tray(data):
+    cpu, gpu = data.get('cpu'), data.get('gpu')
+    def display(value):
+        return '—' if value is None else str(round(value))
+    paused = bool(data.get('paused'))
+    status = data.get('fan_status') or ''
+    cpu_row = 'CPU: ' + display(cpu) + ' °C'
+    gpu_row = 'GPU: ' + display(gpu) + ' °C · ' + t(data.get('gpu_name', 'No disponible'))
+    control_row = status if status else t('Control del ventilador: pausado' if paused else 'Control del ventilador: activo')
+    if paused:
+        label = 'CPU ' + display(cpu) + '° · GPU ' + display(gpu) + '° · V12 ' + t('Pausado')
+        icon = 'dialog-warning'
+    else:
+        label = 'CPU ' + display(cpu) + '° · GPU ' + display(gpu) + '° · V12 — RPM'
+        icon = 'utilities-system-monitor'
+    return {'cpu_row': cpu_row, 'gpu_row': gpu_row, 'control_row': control_row, 'label': label, 'icon': icon}
 
 
 def main():
+    import gi
+    gi.require_version('Gtk','3.0')
+    gi.require_version('AyatanaAppIndicator3','0.1')
+    from gi.repository import Gtk, GLib, AyatanaAppIndicator3 as Indicator
+
+    def emit(event, **values):
+        try: print(json.dumps({'event': event, **values}), flush=True)
+        except BrokenPipeError: Gtk.main_quit()
+
     if not Gtk.init_check()[0]: return 1
     indicator=Indicator.Indicator.new('llano-control','utilities-system-monitor',Indicator.IndicatorCategory.HARDWARE)
     indicator.set_status(Indicator.IndicatorStatus.ACTIVE)
@@ -23,7 +44,7 @@ def main():
     show=Gtk.MenuItem(label=t('Abrir Llano Control')); show.connect('activate',lambda *_: emit('show')); menu.append(show)
     menu.append(Gtk.SeparatorMenuItem())
     rows=[]
-    for label in ('CPU: — °C','GPU: — °C'):
+    for label in ('CPU: — °C','GPU: — °C','Control del ventilador inactivo.'):
         item=Gtk.MenuItem(label=t(label)); item.set_sensitive(False); menu.append(item); rows.append(item)
     menu.append(Gtk.SeparatorMenuItem())
     quit_item=Gtk.MenuItem(label=t('Salir')); quit_item.connect('activate',lambda *_: emit('quit')); menu.append(quit_item)
@@ -40,16 +61,15 @@ def main():
         if data.get('quit'): Gtk.main_quit(); return False
         if data.get('language') in ('es','en'): set_language(data['language'])
         set_label(show,t('Abrir Llano Control')); set_label(quit_item,t('Salir'))
-        cpu,gpu=data.get('cpu'),data.get('gpu')
-        def display(value):
-            return '—' if value is None else str(round(value))
-        set_label(rows[0],'CPU: '+display(cpu)+' °C')
-        set_label(rows[1],'GPU: '+display(gpu)+' °C · '+t(data.get('gpu_name','No disponible')))
-        text='CPU '+display(cpu)+'° · GPU '+display(gpu)+'° · V12 — RPM'
-        if text!=last_indicator[0]:
-            indicator.set_label(text,'CPU 100° · GPU 100° · V12 2800 RPM')
-            indicator.set_icon_full('utilities-system-monitor',text)
-            last_indicator[0]=text
+        info=format_tray(data)
+        set_label(rows[0],info['cpu_row'])
+        set_label(rows[1],info['gpu_row'])
+        set_label(rows[2],info['control_row'])
+        state=(info['label'],info['icon'])
+        if state!=last_indicator[0]:
+            indicator.set_label(info['label'],'CPU 100° · GPU 100° · V12 2800 RPM')
+            indicator.set_icon_full(info['icon'],info['label'])
+            last_indicator[0]=state
         return False
 
     def read_input():
