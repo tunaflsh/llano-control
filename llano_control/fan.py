@@ -125,7 +125,7 @@ class FanController:
         import copy
         self.profile=copy.deepcopy(profile);self.preview=Preview()
         self.next_due=0.;self.initial=True;self.active=True;self.curve_off=False
-        self.wake_since=None;self.transient_errors=0
+        self.wake_since=None;self.transient_errors=0;self.reclaim=False
 
     def plan(self,temp,now):
         if not self.active or now<self.next_due:return None
@@ -139,17 +139,17 @@ class FanController:
         if rpm == 0 and self.profile['power']:
             self.wake_since=None
             job={'operation':'curve_off'}
-            if enforce: job['enforce']=True
+            if enforce or self.reclaim: job['enforce']=True
         elif self.curve_off and self.wake_since is None:
             self.wake_since=now
             job={'operation':'curve_off'}
-            if enforce: job['enforce']=True
+            if enforce or self.reclaim: job['enforce']=True
         elif self.curve_off and now-self.wake_since < float(self.profile.get('hold',10)):
             job={'operation':'curve_off'}
-            if enforce: job['enforce']=True
+            if enforce or self.reclaim: job['enforce']=True
         else:
             self.wake_since=None
-            job={'percent':rpm_to_percent(rpm),'take_control':self.initial or self.curve_off}
+            job={'percent':rpm_to_percent(rpm),'take_control':self.initial or self.curve_off or self.reclaim}
             if enforce: job['enforce']=True
             if job['take_control'] or enforce: job['power']=self.profile['power']
         self.next_due=now+5
@@ -158,6 +158,7 @@ class FanController:
     def completed(self,result):
         self.initial=False
         self.transient_errors=0
+        self.reclaim=False
         self.curve_off=bool(result.get('curve_off'))
         if result.get('paused') or not result.get('power',True) and not result.get('curve_off'):self.active=False
 

@@ -47,6 +47,7 @@ class FanUITests(unittest.TestCase):
             App.on_sleep(app,False)
         self.assertFalse(app.sleeping); self.assertEqual(app.sleep_epoch,2)
         self.assertEqual(controller.transient_errors,0)
+        self.assertTrue(controller.reclaim)
         self.assertEqual(controller.next_due,102.0)
 
     def test_inflight_error_across_sleep_does_not_pause_controller(self):

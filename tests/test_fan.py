@@ -182,3 +182,22 @@ class FanTests(unittest.TestCase):
         c.curve_off=False
         job=c.plan(60,5)
         self.assertTrue(job['enforce']); self.assertTrue(job['power']); self.assertFalse(job['take_control'])
+
+    def test_reclaim_requests_take_control_once_after_wake(self):
+        c=FanController(self.profile('Low'))
+        c.completed({'power':True})
+        c.reclaim=True
+        job=c.plan(60,5)
+        self.assertTrue(job['take_control']); self.assertTrue(job['power'])
+        c.completed({'power':True})
+        self.assertFalse(c.reclaim)
+        next_job=c.plan(60,10)
+        self.assertFalse(next_job['take_control'])
+        # Curve-off reclaim also passes enforce=True once.
+        p=self.profile('Custom'); p['curve']=[[20,0],[40,0],[60,1000],[90,2800]]
+        c2=FanController(p)
+        c2.completed({'curve_off':True,'power':False})
+        c2.reclaim=True
+        self.assertEqual(c2.plan(30,5),{'operation':'curve_off','enforce':True})
+        c2.completed({'curve_off':True,'power':False})
+        self.assertEqual(c2.plan(30,10),{'operation':'curve_off'})

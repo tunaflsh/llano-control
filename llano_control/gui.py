@@ -602,6 +602,7 @@ class App(Gtk.Application):
         controller=getattr(self,'fan_controller',None)
         if not self.sleeping and controller and controller.active:
             controller.transient_errors=0
+            controller.reclaim=True
             controller.next_due=max(controller.next_due,time.monotonic()+2)
 
     def end_session(self):
