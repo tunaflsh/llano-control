@@ -52,6 +52,7 @@ def validate(data):
         if p.get('temperature_source','cpu') not in ('cpu','gpu','both'):raise ValueError('Fuente de temperatura inválida')
         if not isinstance(p.get('control_gpu',''),str):raise ValueError('GPU inválida')
         if type(p.get('manual_thermal',False)) is not bool:raise ValueError('Modo manual inválido')
+        if type(p.get('enforce_pc_control',False)) is not bool:raise ValueError('Control forzado inválido')
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", p["color"]): raise ValueError("Color: usa #RRGGBB")
         number(p["rpm"], 300, 2800)
         if p.get("rgb_units") not in (None, "native"):

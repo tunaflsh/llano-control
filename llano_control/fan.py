@@ -29,14 +29,19 @@ def fan_report(state, percent, take_control=False, power=None):
 
 def apply_fan(settings, transport=HidFeature):
     percent=settings['percent']; take=settings.get('take_control',False)
-    power=settings.get('power') if take else None
+    enforce=settings.get('enforce',False)
+    if type(enforce) is not bool:
+        raise ValueError('Control forzado inválido')
+    power=settings.get('power') if (take or enforce) else None
     # Validate before opening hardware, even for a paused/manual response.
     fan_report(bytes.fromhex('80 01 00 03 04 00 ff 78'),percent,take,power)
     with transport() as device:
         before=device.state()
         if not take and (before[0]&8 or before[2]):
-            return {'paused':True,'reason':'manual' if before[0]&8 else 'off'}
-        report=fan_report(before,percent,take,power)
+            if not enforce:
+                return {'paused':True,'reason':'manual' if before[0]&8 else 'off'}
+            take=True
+        report=fan_report(before,percent,take,power if take else None)
         changed=take or before[1:3]!=report[1:3]
         if changed:
             device.send(report);time.sleep(.05)
@@ -76,16 +81,18 @@ def apply_power(enabled, transport=HidFeature, *, toggle=False):
         return {'power':not bool(after[2]),'changed':changed}
 
 
-def apply_curve_off(transport=HidFeature):
+def apply_curve_off(transport=HidFeature, *, enforce=False):
+    if type(enforce) is not bool:
+        raise ValueError('Control forzado inválido')
     with transport() as device:
         before=device.state()
-        if before[0]&8: return {'paused':True,'reason':'manual'}
+        if before[0]&8 and not enforce: return {'paused':True,'reason':'manual'}
         if before[2]: return {'power':False,'changed':False,'curve_off':True}
-        report=power_report(before,False)
+        report=fan_report(before,before[1],take_control=bool(before[0]&8),power=False) if enforce else power_report(before,False)
         device.send(report);time.sleep(.05);after=device.state()
         if after[2]!=1:
             raise OSError('Encendido no confirmado / Power state not confirmed')
-        if after[:2]!=before[:2] or after[3:7]!=before[3:7]:
+        if after[1]!=before[1] or after[3:7]!=before[3:7] or (not enforce and after[0]!=before[0]):
             raise OSError('Cambió otro ajuste durante la operación / Another setting changed during operation')
         return {'power':False,'changed':True,'curve_off':True}
 
@@ -128,18 +135,23 @@ class FanController:
                 raise ValueError('Sin temperatura seleccionada: control pausado; se conserva la última consigna. / No selected temperature: control paused; last target retained.')
             rpm=self.preview.calculate(self.profile,temp)
         else: rpm=self.profile['rpm']
+        enforce=bool(self.profile.get('enforce_pc_control',False))
         if rpm == 0 and self.profile['power']:
             self.wake_since=None
             job={'operation':'curve_off'}
+            if enforce: job['enforce']=True
         elif self.curve_off and self.wake_since is None:
             self.wake_since=now
             job={'operation':'curve_off'}
+            if enforce: job['enforce']=True
         elif self.curve_off and now-self.wake_since < float(self.profile.get('hold',10)):
             job={'operation':'curve_off'}
+            if enforce: job['enforce']=True
         else:
             self.wake_since=None
             job={'percent':rpm_to_percent(rpm),'take_control':self.initial or self.curve_off}
-            if job['take_control']: job['power']=self.profile['power']
+            if enforce: job['enforce']=True
+            if job['take_control'] or enforce: job['power']=self.profile['power']
         self.next_due=now+5
         return job
 
@@ -161,7 +173,7 @@ def main():
             settings=json.loads(sys.argv[1])
             if settings.get('operation')=='read_power':
                 with HidFeature() as device:result={'power':not bool(device.state()[2])}
-            elif settings.get('operation')=='curve_off':result=apply_curve_off()
+            elif settings.get('operation')=='curve_off':result=apply_curve_off(enforce=settings.get('enforce',False))
             elif settings.get('operation')=='toggle_power':result=apply_power(None,toggle=True)
             elif settings.get('operation')=='power':result=apply_power(settings['enabled'])
             else:result=apply_fan(settings)

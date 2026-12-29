@@ -216,6 +216,8 @@ EN.update({
     'Fuente de temperatura inválida': 'Invalid temperature source',
     'GPU inválida': 'Invalid GPU',
     'Modo manual inválido': 'Invalid manual mode',
+    'Control forzado inválido': 'Invalid PC control enforcement setting',
+    'Mantener control del PC ante toques físicos': 'Enforce PC control on physical touches',
     'Unidades RGB desconocidas': 'Unknown RGB units',
     'Protocolo sin verificar: no se ha enviado ningún comando USB/HID': 'Unverified protocol: no USB/HID command was sent',
     'Llano Control: RGB, interfaz y diagnóstico': 'Llano Control: RGB, interface and diagnostics',

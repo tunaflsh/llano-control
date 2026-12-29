@@ -138,3 +138,47 @@ class FanTests(unittest.TestCase):
             result=apply_curve_off(lambda:manual)
         self.assertTrue(result['paused']); self.assertEqual(manual.value[2],0)
         self.assertEqual(manual.sent,[])
+
+    def test_enforce_pc_control_reclaims_manual_and_off_without_extra_writes(self):
+        class Device:
+            def __init__(self,first=0x80,percent=40,power=0):
+                self.value=state(first=first,percent=percent,power=power);self.sent=[]
+            def __enter__(self):return self
+            def __exit__(self,*_):pass
+            def state(self):return self.value
+            def send(self,report):
+                self.sent.append(report)
+                self.value=state(first=0x80 if report[0] else self.value[0],percent=report[1],power=report[2])
+        # Steady state: no USB write even when enforce=True.
+        steady=Device(0x80,40,0)
+        with patch('llano_control.fan.time.sleep'):
+            res=apply_fan({'percent':40,'enforce':True,'power':True},lambda:steady)
+        self.assertFalse(res['paused']); self.assertFalse(res['changed']); self.assertEqual(steady.sent,[])
+        # Physical manual touch: reclaims PC control (byte 0 = 1).
+        manual=Device(0x88,20,0)
+        with patch('llano_control.fan.time.sleep'):
+            res=apply_fan({'percent':60,'enforce':True,'power':True},lambda:manual)
+        self.assertFalse(res['paused']); self.assertTrue(res['changed']); self.assertEqual(res['percent'],60)
+        self.assertEqual(manual.sent[0][0],1)
+        # Accidental physical power-off: powers back on and reclaims control.
+        powered_off=Device(0x80,40,1)
+        with patch('llano_control.fan.time.sleep'):
+            res=apply_fan({'percent':60,'enforce':True,'power':True},lambda:powered_off)
+        self.assertFalse(res['paused']); self.assertTrue(res['power']); self.assertEqual(powered_off.sent[0][0],1)
+        # Curve off with enforce=True stays off when brushed while already off, and reclaims when on in manual.
+        brushed_off=Device(0x88,1,1)
+        with patch('llano_control.fan.time.sleep'):
+            res=apply_curve_off(lambda:brushed_off,enforce=True)
+        self.assertTrue(res['curve_off']); self.assertFalse(res['changed']); self.assertEqual(brushed_off.sent,[])
+        manual_on=Device(0x88,40,0)
+        with patch('llano_control.fan.time.sleep'):
+            res=apply_curve_off(lambda:manual_on,enforce=True)
+        self.assertTrue(res['curve_off']); self.assertTrue(res['changed']); self.assertEqual(manual_on.sent[0][0],1)
+        # FanController passes enforce flag when enabled in profile.
+        p=self.profile('Custom'); p['curve']=[[20,0],[40,0],[60,1000],[90,2800]]; p['enforce_pc_control']=True
+        c=FanController(p)
+        self.assertEqual(c.plan(30,0),{'operation':'curve_off','enforce':True})
+        c.completed({'curve_off':True,'power':False})
+        c.curve_off=False
+        job=c.plan(60,5)
+        self.assertTrue(job['enforce']); self.assertTrue(job['power']); self.assertFalse(job['take_control'])

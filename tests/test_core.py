@@ -57,6 +57,11 @@ class Tests(unittest.TestCase):
             p=Path(d)/'broken'; p.write_text('{')
             with self.assertRaises(json.JSONDecodeError): load(p)
             self.assertEqual(p.read_text(),'{')
+    def test_enforce_pc_control_validation(self):
+        d=copy.deepcopy(DEFAULT); d['profiles']['Equilibrado']['enforce_pc_control']=True
+        validate(d)
+        d['profiles']['Equilibrado']['enforce_pc_control']='yes'
+        with self.assertRaises(ValueError): validate(d)
 
 if __name__=='__main__': unittest.main()
 
