@@ -106,3 +106,21 @@ class FanUITests(unittest.TestCase):
         app.fan_controller=controller2
         App.fan_finished(app,controller2,None,'Consigna no confirmada o RGB cambió / Target not confirmed or RGB changed',sleep_epoch=0)
         self.assertFalse(controller2.active)
+
+    def test_transient_missing_sensor_and_error_sample_do_not_pause_controller(self):
+        profile=copy.deepcopy(DEFAULT['profiles']['Equilibrado']); profile['mode']='Low'
+        controller=FanController(profile); controller.initial=False
+        app=SimpleNamespace(closed=False,sleeping=False,sleep_epoch=0,fan_controller=controller,
+                            hardware_busy=lambda:False,executor=Mock(),fan_status=Mock(),
+                            update_hardware_buttons=Mock())
+        App.drive_fan(app,{'cpu':{'temp':None},'gpus':[]})
+        self.assertTrue(controller.active); self.assertTrue(controller.waiting_sensor)
+        app.executor.submit.assert_not_called()
+        app.fan_status.set_text.assert_called_once()
+        # Error sample in receive() does not call drive_fan at all.
+        win=Mock(); win.get_visible.return_value=False
+        recv_app=SimpleNamespace(closed=False,win=win,sample_started=0,tick=Mock(),
+                                 drive_fan=Mock(),send_tray=Mock())
+        with patch('llano_control.gui.GLib.timeout_add',return_value=1):
+            App.receive(recv_app,{'error':'Transient failure'})
+        recv_app.drive_fan.assert_not_called()

@@ -60,6 +60,15 @@ class FanTests(unittest.TestCase):
         with self.assertRaises(ValueError):c.plan(None,0)
         self.assertFalse(c.active)
         self.assertIsNotNone(FanController(self.profile('Manual')).plan(None,0))
+
+    def test_transient_missing_sensor_waits_and_resumes(self):
+        c=FanController(self.profile('Low'))
+        self.assertIsNotNone(c.plan(50,0))
+        c.completed({'power':True})
+        self.assertIsNone(c.plan(None,5))
+        self.assertTrue(c.active); self.assertTrue(c.waiting_sensor); self.assertEqual(c.next_due,10)
+        job=c.plan(70,10)
+        self.assertIsNotNone(job); self.assertFalse(c.waiting_sensor)
     def test_curves_throttle_and_applied_snapshot(self):
         for mode,low,high in [('Low',300,1000),('Medium',600,2000),('High',1000,2800)]:
             profile=self.profile(mode);c=FanController(profile)

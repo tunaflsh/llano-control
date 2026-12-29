@@ -125,16 +125,23 @@ class FanController:
         import copy
         self.profile=copy.deepcopy(profile);self.preview=Preview()
         self.next_due=0.;self.initial=True;self.active=True;self.curve_off=False
-        self.wake_since=None;self.transient_errors=0;self.reclaim=False
+        self.wake_since=None;self.transient_errors=0;self.reclaim=False;self.waiting_sensor=False
 
     def plan(self,temp,now):
         if not self.active or now<self.next_due:return None
         if self.profile['power']:
             if (self.profile['mode']!='Manual' or self.profile.get('manual_thermal',False)) and (temp is None or not math.isfinite(temp)):
-                self.active=False
-                raise ValueError('Sin temperatura seleccionada: control pausado; se conserva la última consigna. / No selected temperature: control paused; last target retained.')
+                if self.initial:
+                    self.active=False
+                    raise ValueError('Sin temperatura seleccionada: control pausado; se conserva la última consigna. / No selected temperature: control paused; last target retained.')
+                self.waiting_sensor=True
+                self.next_due=now+5
+                return None
+            self.waiting_sensor=False
             rpm=self.preview.calculate(self.profile,temp)
-        else: rpm=self.profile['rpm']
+        else:
+            self.waiting_sensor=False
+            rpm=self.profile['rpm']
         enforce=bool(self.profile.get('enforce_pc_control',False))
         if rpm == 0 and self.profile['power']:
             self.wake_since=None

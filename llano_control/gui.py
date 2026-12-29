@@ -302,7 +302,10 @@ class App(Gtk.Application):
         try:job=controller.plan(temp,now)
         except ValueError as error:
             self.fan_status.set_text(tr(str(error)));return
-        if job is None:return
+        if job is None:
+            if getattr(controller,'waiting_sensor',False):
+                self.fan_status.set_text(tr('Esperando sensor de temperatura…'))
+            return
         self.fan_busy=True;self.fan_explicit=job.get('take_control',False)
         if self.fan_explicit:
             self.update_hardware_buttons()
@@ -477,7 +480,7 @@ class App(Gtk.Application):
         if 'error' not in sample:
             self.latest=sample
             App.apply_saved_on_startup(self)
-        self.drive_fan(sample)
+            self.drive_fan(sample)
         if 'error' in sample:
             self.latest=None
             self.send_tray({'cpu':None,'gpu':None,'gpu_name':'Lectura no disponible'})
