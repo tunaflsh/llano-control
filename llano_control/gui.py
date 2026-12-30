@@ -11,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 import gi
 gi.require_version('Gtk', '4.0')
-from gi.repository import Gtk, GLib, Gdk, Pango
+from gi.repository import Gtk, GLib, Gdk
 from .core import load, save, validate, Preview, MODES, EFFECTS, rpm_step, AI_CURVES, effective_curve
 from .devices import inventory, sensors
 from .telemetry import Monitor
@@ -49,12 +49,11 @@ class Gauge(Gtk.DrawingArea):
         ext=cr.text_extents(title); cr.move_to(x-ext.width/2,height-8); cr.show_text(title)
 
 
-def ellipsize_combo(combo):
-    for cell in combo.get_cells():
-        try: cell.set_property('ellipsize',Pango.EllipsizeMode.END)
-        except TypeError: pass
-    combo.set_hexpand(True)
-    return combo
+def disable_scroll(widget):
+    for ctrl in list(widget.observe_controllers()):
+        if isinstance(ctrl,Gtk.EventControllerScroll):
+            ctrl.set_propagation_phase(Gtk.PropagationPhase.NONE)
+    return widget
 
 
 def responsive_mode(width):
@@ -99,7 +98,7 @@ class App(Gtk.Application):
         self.top.append(brand_box)
         top_controls=Gtk.Box(spacing=8); top_controls.set_valign(Gtk.Align.CENTER)
         top_controls.append(self.label('Idioma','muted'))
-        self.language=Gtk.ComboBoxText()
+        self.language=ui_i18n.DropDown(translate=False); self.language.set_hexpand(False)
         self.language.append('es','Español'); self.language.append('en','English')
         self.language.set_active_id(LANGUAGE)
         self.language.connect('changed',self.change_language); top_controls.append(self.language)
@@ -144,7 +143,7 @@ class App(Gtk.Application):
         self.cpu_gauges=self.metric_pair(hardware)
         self.cpu_detail=self.label('Frecuencia — MHz  ·  Potencia — W','muted'); hardware.append(self.cpu_detail)
         hardware.append(Gtk.Separator())
-        self.gpu_choice=ellipsize_combo(ui_i18n.ComboBoxText()); self.gpu_choice.connect('changed',self.select_gpu); hardware.append(self.gpu_choice)
+        self.gpu_choice=ui_i18n.DropDown(); self.gpu_choice.connect('changed',self.select_gpu); hardware.append(self.gpu_choice)
         self.gpu_gauges=self.metric_pair(hardware)
         self.gpu_detail=self.label('Frecuencia — MHz  ·  Potencia — W','muted'); hardware.append(self.gpu_detail)
         self.intel_detail=self.label('','muted'); hardware.append(self.intel_detail)
@@ -159,11 +158,11 @@ class App(Gtk.Application):
             button.connect('clicked',self.choose_mode,key); self.mode_buttons[key]=button; modes.attach(button,i%3,i//3,1,1)
         self.mode_range=self.label('','muted'); rpm.append(self.mode_range)
         self.fields['mode'].connect('changed',self.mode_changed)
-        self.fields['temperature_source']=ellipsize_combo(ui_i18n.ComboBoxText())
+        self.fields['temperature_source']=ui_i18n.DropDown()
         for key,label in (('cpu','CPU'),('gpu','GPU'),('both','CPU + GPU')):
             self.fields['temperature_source'].append(key,tr(label))
         self.row(rpm,'Temperatura para las RPM',self.fields['temperature_source'])
-        self.control_gpu=ellipsize_combo(ui_i18n.ComboBoxText())
+        self.control_gpu=ui_i18n.DropDown()
         self.control_gpu.append('',tr('GPU más caliente disponible'));self.control_gpu.set_active_id('')
         self.row(rpm,'GPU de control',self.control_gpu)
         rpm.append(self.label('CPU + GPU usa la mayor temperatura disponible.','muted'))
@@ -182,7 +181,7 @@ class App(Gtk.Application):
         rpm.append(self.label('Aplicar modo activa el control. Rangos RPM estimados; calibración pendiente en los extremos.','muted'))
         curvebox=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
         exp=ui_i18n.button(Gtk.Expander,label=tr('Speed Settings · curva y sensor CPU')); exp.set_child(curvebox); rpm.append(exp)
-        self.sensor=ellipsize_combo(ui_i18n.ComboBoxText()); curvebox.append(self.sensor)
+        self.sensor=ui_i18n.DropDown(); curvebox.append(self.sensor)
         self.curve=Gtk.Entry(); self.curve.set_placeholder_text('30:600, 50:1000, 70:1800, 90:2800'); curvebox.append(self.curve)
         self.graph=Gtk.DrawingArea(); self.graph.set_content_height(150); self.graph.set_draw_func(self.draw); curvebox.append(self.graph)
         self.curve.connect('changed',lambda *_: self.graph.queue_draw())
@@ -190,7 +189,7 @@ class App(Gtk.Application):
         rgb=self.panel(right,'RGB Lighting Control')
         self.fields['rgb']=Gtk.CheckButton(); self.row(rgb,'Iluminación',self.fields['rgb'])
         self.fields['effect']=self.combo(EFFECTS); self.row(rgb,'Mode',self.fields['effect'])
-        self.fields['color']=ellipsize_combo(ui_i18n.ComboBoxText())
+        self.fields['color']=ui_i18n.DropDown()
         for color,label in (('#ff3355','Rojo'),('#3985ff','Azul'),('#38dc8c','Verde'),('#aa55ff','Lila'),('#ffcf40','Naranja')):
             self.fields['color'].append(color,tr(label))
         self.row(rgb,'Color',self.fields['color'])
@@ -204,7 +203,7 @@ class App(Gtk.Application):
         self.rgb_status=self.label('RGB se aplica bajo demanda; no cambia RPM ni encendido general.','muted'); rgb.append(self.rgb_status)
         profile=self.panel(self.outer,'Perfiles y aplicación')
         profile_pick=Gtk.Box(spacing=8); profile.append(profile_pick)
-        self.profiles=ellipsize_combo(Gtk.ComboBoxText()); profile_pick.append(self.profiles)
+        self.profiles=ui_i18n.DropDown(translate=False); profile_pick.append(self.profiles)
         self.name=Gtk.Entry(); self.name.set_hexpand(True); ui_i18n.bind(self.name,'set_placeholder_text','Nombre de perfil'); profile_pick.append(self.name)
         profile_actions=Gtk.Box(spacing=8); profile_actions.set_homogeneous(True); profile.append(profile_actions)
         for label,callback in [('Guardar',self.store),('Previsualizar',self.simulate),('Diagnóstico',self.export)]:
@@ -475,9 +474,9 @@ class App(Gtk.Application):
         if isinstance(widget,Gtk.CheckButton):
             widget.set_halign(Gtk.Align.END)
         elif isinstance(widget,Gtk.SpinButton):
-            widget.set_size_request(110,-1); widget.set_halign(Gtk.Align.END)
+            disable_scroll(widget); widget.set_size_request(110,-1); widget.set_halign(Gtk.Align.END)
         elif isinstance(widget,Gtk.Scale):
-            widget.set_size_request(120,-1)
+            disable_scroll(widget); widget.set_size_request(120,-1)
         else:
             widget.set_size_request(130,-1)
         row.append(widget); box.append(row)
@@ -720,7 +719,7 @@ class App(Gtk.Application):
                 except subprocess.TimeoutExpired: tray.kill(); tray.wait(timeout=.5)
 
     def combo(self, values):
-        w=ellipsize_combo(ui_i18n.ComboBoxText())
+        w=ui_i18n.DropDown()
         for v in values: w.append(v,tr(v))
         return w
 
@@ -734,7 +733,7 @@ class App(Gtk.Application):
         if not name: return
         p=self.data['profiles'][name]; self.name.set_text(name); self.preview=Preview()
         if p.get('sensor'):p['sensor']=str(resolve_sensor_path(p['sensor']))
-        if p['color'] not in [row[1] for row in self.fields['color'].get_model()]:
+        if not self.fields['color'].has_id(p['color']):
             self.fields['color'].append(p['color'],p['color'])
         for k,w in self.fields.items():
             if isinstance(w,(Gtk.SpinButton,Gtk.Scale)):
@@ -744,7 +743,7 @@ class App(Gtk.Application):
                     elif k=='animation_speed': value=round(value*3/100)
                 w.set_value(value)
             elif isinstance(w,Gtk.CheckButton): w.set_active(p.get(k,True) if k=='manual_thermal' else p.get(k,False) if k=='enforce_pc_control' else p[k])
-            elif isinstance(w,Gtk.ComboBoxText): w.set_active_id(p.get(k,'cpu') if k=='temperature_source' else p[k])
+            elif isinstance(w,ui_i18n.DropDown): w.set_active_id(p.get(k,'cpu') if k=='temperature_source' else p[k])
             else: w.set_text(p[k])
         self.populate_control_gpus(self.latest or {},p.get('control_gpu',''))
         self.curve.set_text(', '.join(f'{t}:{r}' for t,r in p['curve']))
@@ -759,7 +758,7 @@ class App(Gtk.Application):
         for k,w in self.fields.items():
             if isinstance(w,(Gtk.SpinButton,Gtk.Scale)): p[k]=round(w.get_value())
             elif isinstance(w,Gtk.CheckButton): p[k]=w.get_active()
-            elif isinstance(w,Gtk.ComboBoxText): p[k]=w.get_active_id()
+            elif isinstance(w,ui_i18n.DropDown): p[k]=w.get_active_id()
             else: p[k]=w.get_text()
         p['control_gpu']=self.control_gpu.get_active_id() or ''
         p['rgb_units']='native'

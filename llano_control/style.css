@@ -16,7 +16,7 @@ button:checked { background: #620bad; border-color: #c236ff; box-shadow: 0 0 5px
 button.primary { background: #5a159e; border-color: #a93dff; font-weight: 700; }
 button.primary:hover { background: #701bc4; }
 button:disabled { color: #85748e; background: #181220; }
-entry, combobox button, spinbutton { background: #1c152b; color: #f3e7ff; border-radius: 6px; }
+entry, dropdown button, spinbutton { background: #1c152b; color: #f3e7ff; border-radius: 6px; }
 checkbutton check:checked { background: #a018eb; color: white; }
 scale highlight, progressbar progress { background: linear-gradient(to right, #7014cb, #d526ff); border: none; }
 scale trough, progressbar trough { background: #271a36; border-radius: 7px; min-height: 7px; }

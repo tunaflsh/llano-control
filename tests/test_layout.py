@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 import gi
 gi.require_version('Gtk', '4.0')
 from gi.repository import Gtk
-from llano_control.gui import App, responsive_mode
+from llano_control.gui import App, disable_scroll, responsive_mode
 
 
 class ResponsiveLayoutTests(unittest.TestCase):
@@ -52,6 +52,15 @@ class ResponsiveLayoutTests(unittest.TestCase):
             App.on_surface_layout(app, None, 715, 804)
             App.on_surface_layout(app, None, 1040, 804)
         self.assertEqual(idle.call_count, 2)
+
+    def test_disable_scroll_only_disables_scroll_controllers(self):
+        scroll_ctrl = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+        key_ctrl = Gtk.EventControllerKey.new()
+        widget = Mock()
+        widget.observe_controllers.return_value = [scroll_ctrl, key_ctrl]
+        self.assertIs(disable_scroll(widget), widget)
+        self.assertEqual(scroll_ctrl.get_propagation_phase(), Gtk.PropagationPhase.NONE)
+        self.assertNotEqual(key_ctrl.get_propagation_phase(), Gtk.PropagationPhase.NONE)
 
 
 if __name__ == '__main__':

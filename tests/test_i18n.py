@@ -101,10 +101,17 @@ class LanguageTests(unittest.TestCase):
             for language,expected in [('en','Quit'),('es','Salir'),('en','Quit')]:
                 i18n.set_language(language); ui_i18n.refresh()
                 self.assertEqual(w.text,expected)
-            rows=[['Color fijo','Solid Color'],['Secuencia de colores','Color Chase']]
-            combo=SimpleNamespace(get_model=lambda:rows,_row_sources=['Solid Color','Color Chase'])
-            ui_i18n.ComboBoxText.translate_rows(combo)
-            self.assertEqual(rows,[['Solid Color','Solid Color'],['Color Chase','Color Chase']])
+            rows=['Color fijo','Secuencia de colores']
+            class FakeModel:
+                def get_n_items(self): return len(rows)
+                def splice(self, pos, n, items): rows[pos:pos+n] = items or []
+            selected=[1]
+            combo=SimpleNamespace(_translate=True,_model=FakeModel(),_row_ids=['Solid Color','Color Chase'],
+                                  _row_sources=['Solid Color','Color Chase'],_suppress=False,
+                                  get_selected=lambda:selected[0],set_selected=lambda i:selected.__setitem__(0,i))
+            ui_i18n.DropDown.translate_rows(combo)
+            self.assertEqual(rows,['Solid Color','Color Chase'])
+            self.assertEqual(selected[0],1)
 
     def test_failed_save_does_not_change_running_language(self):
         from llano_control.gui import App
